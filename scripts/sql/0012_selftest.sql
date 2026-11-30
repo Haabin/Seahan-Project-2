@@ -60,10 +60,11 @@ create trigger audit_product_aliases after insert or update or delete on product
 -- <<< 0012 끝 ---------------------------------------------------------
 
 -- 시험 준비 (postgres 권한): 시험용 사용자 3명, 지어낸 제품 2개
-insert into auth.users (id) values
-  ('00000000-0000-4000-8000-0000000000a1'),
-  ('00000000-0000-4000-8000-0000000000a2'),
-  ('00000000-0000-4000-8000-0000000000a3')
+-- email 을 넣어야 0001 handle_new_user 트리거가 profiles.display_name 을 만든다 (없으면 not null 위반)
+insert into auth.users (id, email) values
+  ('00000000-0000-4000-8000-0000000000a1', 'alias-selftest-a1@example.invalid'),
+  ('00000000-0000-4000-8000-0000000000a2', 'alias-selftest-a2@example.invalid'),
+  ('00000000-0000-4000-8000-0000000000a3', 'alias-selftest-a3@example.invalid')
 on conflict (id) do nothing;
 insert into profiles (user_id, role) values
   ('00000000-0000-4000-8000-0000000000a1', 'viewer'),

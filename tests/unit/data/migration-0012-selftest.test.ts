@@ -47,3 +47,10 @@ describe("0012 마이그레이션", () => {
     expect(migration).not.toMatch(/insert\s+into/i);
   });
 });
+
+describe("0012 시험 스크립트 준비 단계", () => {
+  it("시험 사용자에 email 을 넣는다 (handle_new_user 트리거가 display_name 을 email 로 만든다)", () => {
+    expect(selftest).toMatch(/insert into auth\.users \(id, email\) values/);
+    expect(selftest).not.toMatch(/insert into auth\.users \(id\) values/);
+  });
+});
