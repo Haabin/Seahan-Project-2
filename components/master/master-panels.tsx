@@ -16,6 +16,7 @@ import {
 } from "@/lib/engine/changeover";
 import { Badge, Button, Card, cx, inputSmClass } from "@/components/ui";
 import { LineSpecPanel } from "@/components/master/line-spec-panel";
+import { AliasPanel, type AliasRow } from "@/components/master/alias-panel";
 import type { LineSpec } from "@/lib/data/line-specs";
 import { MASTER_SOURCE_KEY, REAL_MASTER_UPLOAD_BLOCKED, isRealMasterSource } from "@/lib/data/master-source";
 import { fmtDateTime, fmtInt } from "@/lib/format";
@@ -33,10 +34,13 @@ export interface MasterProps {
   customers: { id: string; name: string; isMajor: boolean }[];
   users: { userId: string; displayName: string; role: "viewer" | "planner" | "admin"; team: string | null }[];
   lastMasterUpload: string | null;
+  /** 제품 별칭 (product_aliases). null 이면 표가 없음(0012 적용 전) */
+  aliases?: AliasRow[] | null;
 }
 
 const TABS = [
   ["products", "제품 · Capa"],
+  ["aliases", "제품 별칭"],
   ["lines", "호기 · 허용 금형"],
   ["coefs", "교체 손실 계수"],
   ["settings", "설정값 (9장)"],
@@ -58,6 +62,7 @@ export function MasterPanels(p: MasterProps) {
       </div>
       <div className="p-3">
         {tab === "products" ? <ProductsPanel products={p.products} /> : null}
+        {tab === "aliases" ? <AliasPanel products={p.products} aliases={p.aliases ?? []} missing={p.aliases === null} canEdit /> : null}
         {tab === "lines" ? <LinesPanel lines={p.lines} products={p.products} allowed={p.allowed} capacities={p.capacities} lineSpecs={p.lineSpecs ?? []} /> : null}
         {tab === "coefs" ? (
           <CoefPanel coefficients={p.coefficients} table={parseFactorTable(p.settings.find((s) => s.key === "changeover_factor_table")?.value)} />

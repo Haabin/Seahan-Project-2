@@ -6,6 +6,7 @@
 import ExcelJS from "exceljs";
 import type { ISODate } from "../engine/types";
 import { cellDate, cellText, DEFAULT_FONT, findColumn, findHeaderRow, headerMap, HEADER_FILL, isoToExcelDate, loadWorkbook, normalizeName, parseNumber, workbookToBuffer, type ExcelInput } from "./common";
+import { findProductByAlias } from "../products/aliases";
 
 export interface OrderExcelRow {
   orderNo: string | null;
@@ -121,8 +122,19 @@ export async function parseOrdersWorkbook(input: ExcelInput, opts: { baseYear?: 
   return { rows, warnings };
 }
 
-/** 품번(제품 코드) 우선, 없으면 품명으로 제품을 찾는다 */
-export function matchOrderProduct(row: Pick<OrderExcelRow, "itemCode" | "productName">, products: { id: string; code: string; name: string }[]): string | null {
+/**
+ * 제품 별칭표(품번 → 품명 순)를 먼저 보고, 없으면 품번(제품 코드) → 품명 순으로 제품을 찾는다.
+ * aliasIndex 를 주지 않거나 별칭표에 없으면 예전과 똑같다.
+ */
+export function matchOrderProduct(
+  row: Pick<OrderExcelRow, "itemCode" | "productName">,
+  products: { id: string; code: string; name: string }[],
+  aliasIndex?: Map<string, string>,
+): string | null {
+  if (aliasIndex) {
+    const byAlias = findProductByAlias([row.itemCode, row.productName], aliasIndex, new Set(products.map((p) => p.id)));
+    if (byAlias) return byAlias;
+  }
   if (row.itemCode) {
     const byCode = products.find((p) => p.code.toLowerCase() === row.itemCode!.toLowerCase());
     if (byCode) return byCode.id;

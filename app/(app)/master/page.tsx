@@ -10,14 +10,17 @@ export default async function MasterPage() {
   const session = await requireSession();
   if (!isAdmin(session.role)) redirect("/plan");
   const db = await createSupabaseServer();
-  const [master, settings, customers, users, upload, specs] = await Promise.all([
+  const [master, settings, customers, users, upload, specs, aliasRes] = await Promise.all([
     loadMasterData(db),
     db.from("settings").select("key, value, description, updated_at").order("key"),
     db.from("customers").select("id, name, is_major").order("name"),
     db.from("profiles").select("user_id, display_name, role, team").order("display_name"),
     db.from("uploads").select("uploaded_at").eq("kind", "master").order("uploaded_at", { ascending: false }).limit(1).maybeSingle(),
     db.from("line_specs").select("*"),
+    db.from("product_aliases").select("id, product_id, alias, note, updated_at"),
   ]);
+  // 0012_product_aliases.sql 적용 전이면 테이블이 없어 오류 → 「제품 별칭」 탭에 안내만 표시
+  if (aliasRes.error) console.warn(`product_aliases 조회 실패: ${aliasRes.error.message}`);
   // 0003_line_specs.sql 적용 전이면 테이블이 없어 오류 → 빈 목록으로 표시 (기준정보 화면은 그대로 동작)
   if (specs.error) console.warn(`line_specs 조회 실패: ${specs.error.message}`);
 
@@ -35,6 +38,7 @@ export default async function MasterPage() {
         customers={(customers.data ?? []).map((c) => ({ id: c.id, name: c.name, isMajor: c.is_major }))}
         users={(users.data ?? []).map((u) => ({ userId: u.user_id, displayName: u.display_name, role: u.role, team: u.team }))}
         lastMasterUpload={upload.data?.uploaded_at ?? null}
+        aliases={aliasRes.error ? null : (aliasRes.data ?? []).map((a) => ({ id: a.id, productId: a.product_id, alias: a.alias, note: a.note, updatedAt: a.updated_at }))}
       />
     </>
   );

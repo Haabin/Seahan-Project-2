@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createSupabaseServer } from "@/lib/supabase/server";
 import { requireAdmin, requireWriter } from "@/lib/auth/session";
 import { coefficientFactor, HOURS_PER_DAY, parseFactorTable } from "@/lib/engine/changeover";
+import { checkNewAlias } from "@/lib/products/aliases";
 
 const FACTOR_TABLE_KEY = "changeover_factor_table";
 
@@ -249,6 +250,57 @@ export async function setCustomerMajor(customerId: string, isMajor: boolean): Pr
     const { error } = await db.from("customers").update({ is_major: isMajor }).eq("id", customerId);
     if (error) return fail(error.message);
     revalidateAll();
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+}
+
+// ---------- 제품 별칭 (product_aliases, 0012) ----------
+const aliasAddSchema = z.object({
+  productId: z.string().uuid(),
+  alias: z.string().trim().min(1, "별칭을 입력하세요").max(200),
+  note: z.string().trim().max(200).optional(),
+});
+
+/** 별칭 추가 (admin). 이미 다른 제품에 쓰인 별칭이면 그 제품 이름을 알려주고 막는다 */
+export async function addProductAlias(input: unknown): Promise<ActionResult> {
+  try {
+    const s = await requireAdmin();
+    const p = aliasAddSchema.parse(input);
+    const check = checkNewAlias(p.alias, p.productId, new Map());
+    if (!check.ok) return fail("별칭을 입력하세요");
+    const db = await createSupabaseServer();
+    const { data: owner, error: findError } = await db.from("product_aliases").select("product_id, alias, products(name)").eq("alias_key", check.key).maybeSingle();
+    if (findError) return fail(findError.message);
+    if (owner) {
+      const name = (owner.products as unknown as { name: string } | null)?.name ?? "다른 제품";
+      return fail(owner.product_id === p.productId ? `이미 이 제품에 있는 별칭입니다 (${owner.alias})` : `이미 「${name}」 제품에 쓰인 별칭입니다 (${owner.alias})`);
+    }
+    const { error } = await db.from("product_aliases").insert({
+      product_id: p.productId,
+      alias: p.alias,
+      alias_key: check.key,
+      note: p.note || null,
+      updated_by: s.userId,
+    });
+    if (error) return fail(error.code === "23505" ? "이미 다른 제품에 쓰인 별칭입니다" : error.message);
+    revalidatePath("/master");
+    return { ok: true, data: undefined };
+  } catch (e) {
+    return fail(e instanceof z.ZodError ? (e.issues[0]?.message ?? "입력값 오류") : e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** 별칭 삭제 (admin) */
+export async function deleteProductAlias(id: unknown): Promise<ActionResult> {
+  try {
+    await requireAdmin();
+    const aliasId = z.string().uuid().parse(id);
+    const db = await createSupabaseServer();
+    const { error } = await db.from("product_aliases").delete().eq("id", aliasId);
+    if (error) return fail(error.message);
+    revalidatePath("/master");
     return { ok: true, data: undefined };
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
