@@ -3,6 +3,7 @@ import { createSupabaseServer } from "@/lib/supabase/server";
 import { getSession, canWrite } from "@/lib/auth/session";
 import { matchOrderProduct, parseOrdersWorkbook, planOrderUpsert } from "@/lib/excel/orders";
 import { checkDueDate, todayKst } from "@/lib/orders/validate";
+import { buildAliasIndex } from "@/lib/products/aliases";
 
 export const runtime = "nodejs";
 
@@ -36,7 +37,13 @@ export async function POST(req: Request) {
   if (!parsed.rows.length) return NextResponse.json({ error: parsed.warnings[0] ?? "읽은 주문이 없습니다", warnings: parsed.warnings }, { status: 400 });
 
   const db = await createSupabaseServer();
-  const [{ data: products }, { data: customers }] = await Promise.all([db.from("products").select("id, code, name"), db.from("customers").select("id, name")]);
+  const [{ data: products }, { data: customers }, aliasRes] = await Promise.all([
+    db.from("products").select("id, code, name"),
+    db.from("customers").select("id, name"),
+    db.from("product_aliases").select("product_id, alias"),
+  ]);
+  // 별칭표를 못 읽으면(0012 적용 전 등) 별칭 없이 예전처럼 찾는다
+  const aliasIndex = buildAliasIndex(aliasRes.error ? [] : (aliasRes.data ?? []).map((a) => ({ productId: a.product_id as string, alias: a.alias as string })));
   const customerByName = new Map((customers ?? []).map((c) => [c.name, c.id] as const));
 
   const upload = await db
@@ -58,7 +65,7 @@ export async function POST(req: Request) {
 
   const unmatched: string[] = [];
   const toRow = (r: (typeof parsed.rows)[number]) => {
-    const productId = matchOrderProduct(r, products ?? []);
+    const productId = matchOrderProduct(r, products ?? [], aliasIndex);
     if (!productId) unmatched.push(r.productName);
     return {
       order_no: r.orderNo,

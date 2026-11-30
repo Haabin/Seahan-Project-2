@@ -9,6 +9,7 @@
  */
 import { AUTO_SCORE, MARGIN, matchScore } from "../stock/match-products";
 import { checkDueDate } from "./validate";
+import { findProductByAlias } from "../products/aliases";
 
 export interface PurchaseItemForOrder {
   line: number;
@@ -36,7 +37,7 @@ export function purchaseOrderNo(requestNumber: string, line: number): string {
   return `${requestNumber.normalize("NFC").trim()}-${line}`;
 }
 
-export type LinkSource = "saved" | "code" | "name" | "none";
+export type LinkSource = "alias" | "saved" | "code" | "name" | "none";
 export interface LinkSuggestion {
   productId: string | null;
   source: LinkSource;
@@ -44,17 +45,25 @@ export interface LinkSuggestion {
 
 /**
  * 품목마다 제품 연결을 제안한다.
- *  1) 저장된 연결(품번 → 제품)  2) 품번이 제품 코드와 같음  3) 품명이 충분히 비슷하고 2등과 차이가 뚜렷함  4) 없음
+ *  0) 제품 별칭표(품번 → 품명 순, 관리자가 확정)  1) 저장된 연결(품번 → 제품)  2) 품번이 제품 코드와 같음
+ *  3) 품명이 충분히 비슷하고 2등과 차이가 뚜렷함  4) 없음
+ * aliasIndex 를 주지 않거나 별칭표에 없으면 예전과 똑같이 1)부터 본다.
  */
 export function suggestPurchaseLinks(
   items: Pick<PurchaseItemForOrder, "line" | "productCode" | "productName">[],
   products: LinkProduct[],
   savedLinks: Record<string, string>,
+  aliasIndex?: Map<string, string>,
 ): Record<number, LinkSuggestion> {
   const ids = new Set(products.map((p) => p.id));
   const byCode = new Map(products.map((p) => [purchaseCodeKey(p.code), p.id] as const));
   const out: Record<number, LinkSuggestion> = {};
   for (const it of items) {
+    const byAlias = aliasIndex ? findProductByAlias([it.productCode, it.productName], aliasIndex, ids) : null;
+    if (byAlias) {
+      out[it.line] = { productId: byAlias, source: "alias" };
+      continue;
+    }
     const key = purchaseCodeKey(it.productCode);
     const saved = key ? savedLinks[key] : undefined;
     if (saved && ids.has(saved)) {

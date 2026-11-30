@@ -5,9 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProductCombobox, type ComboProduct } from "@/components/product-combobox";
 import { sendPurchaseToOrders } from "@/lib/actions/purchase-orders";
+import { buildAliasIndex } from "@/lib/products/aliases";
 import { purchaseCodeKey, purchaseOrderNo, suggestPurchaseLinks, type LinkSource, type PurchaseItemForOrder } from "@/lib/orders/from-purchase";
 
 const SOURCE_LABEL: Record<LinkSource, string> = {
+  alias: "제품 별칭",
   saved: "지난번 연결",
   code: "품번 일치",
   name: "이름으로 제안",
@@ -32,11 +34,12 @@ export function SendToOrders({ db, requestId, requestNumber }: { db: SupabaseCli
   useEffect(() => {
     let alive = true;
     (async () => {
-      const [itemRes, productRes, linkRes, orderRes] = await Promise.all([
+      const [itemRes, productRes, linkRes, orderRes, aliasRes] = await Promise.all([
         db.from("purchase_request_items").select("line_number, product_code, product_name, quantity, requested_date, customer_name, note").eq("request_id", requestId).order("line_number"),
         db.from("products").select("id, code, name").order("name"),
         db.from("purchase_product_links").select("product_code, product_id"),
         db.from("orders").select("purchase_line, product_id").eq("purchase_request_id", requestId),
+        db.from("product_aliases").select("product_id, alias"),
       ]);
       if (!alive) return;
       const firstError = itemRes.error ?? productRes.error ?? linkRes.error ?? orderRes.error;
@@ -57,7 +60,9 @@ export function SendToOrders({ db, requestId, requestNumber }: { db: SupabaseCli
       const productList = (productRes.data ?? []) as ComboProduct[];
       const saved: Record<string, string> = {};
       for (const l of linkRes.data ?? []) saved[purchaseCodeKey(l.product_code)] = l.product_id;
-      const suggestions = suggestPurchaseLinks(loaded, productList, saved);
+      // 별칭표를 못 읽으면(0012 적용 전 등) 별칭 없이 예전처럼 제안한다
+      const aliasIndex = buildAliasIndex(aliasRes.error ? [] : (aliasRes.data ?? []).map((a) => ({ productId: a.product_id, alias: a.alias })));
+      const suggestions = suggestPurchaseLinks(loaded, productList, saved, aliasIndex);
       const nextLinks: Record<number, string> = {};
       const nextSources: Record<number, LinkSource> = {};
       for (const it of loaded) {
